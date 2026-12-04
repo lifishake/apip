@@ -7,7 +7,7 @@
  * Description: Plugins used by pewae
  * Author:      lifishake
  * Author URI:  https://pewae.com
- * Version:     1.47.0
+ * Version:     1.47.1
  * License:     GNU General Public License 3.0+ http://www.gnu.org/licenses/gpl.html
  */
 
@@ -2850,11 +2850,15 @@ function apip_keep_query()
  * @rel     http://kilozwo.de/wordpress-comment-email-reply-plugin
  * @note    1.46.5      2026-11-26  修改了风格和布局，改用tab
  * @note    1.46.6      2026-11-26  紧急修复，取的时间应该是留言时间而不是发帖时间
- * @version 1.46.7      2026-11-26  紧急修复，取的comment link应该传comment id
- * @date    2026-11-26
+ * @note    1.46.7      2026-11-26  紧急修复，取的comment link应该传comment id
+ * @version 1.47.1      2026-12-04  增加对是否是已通过留言的判断
+ * @date    2026-12-04
  */
 function apip_comment_inserted($comment_id, WP_Comment $comment_object) {
     if ($comment_object->comment_parent <= 0) {
+        return;
+    }
+    if ($comment_object->comment_approved !== '1') {
         return;
     }
     $comment_parent = get_comment($comment_object->comment_parent);
@@ -3903,10 +3907,12 @@ function apip_find_unlinked_commenters($linked_mails)
  * @param string $old_status
  * @param mixed $comment
  * @return void
- * @group 功能9.7
+ * @group 9.7
+ * @group 8.4
  * @since 1.44.0
- * @version 1.44.0  初版
- * @date 2026-11-01
+ * @version 1.44.0      2026-11-01  初版
+ * @version 1.47.1      2026-12-04  手动approve时追加邮件回复。
+ * @date 2026-12-04
  */
 function apip_operate_new_commenter_links($new_status, $old_status, $comment) {
     if (absint($comment->user_id) != 0) {
@@ -3914,6 +3920,7 @@ function apip_operate_new_commenter_links($new_status, $old_status, $comment) {
     } else if ('approved' === $new_status) {
         //首次留言者
         apip_update_commenter_link_status($comment);
+        apip_comment_inserted($comment->comment_ID, $comment);
     }
 }
 
