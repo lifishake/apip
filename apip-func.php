@@ -2568,11 +2568,12 @@ function apip_is_ymd_date( $date ) {
  * @param   string  $needle
  * @return  array
  * @since   1.46.3
- * @version 1.46.3  初版
- * @date    2026-11-19
+ * @note    1.46.3  2026-11-19  初版
+ * @version 1.47.2  2026-12-11  去重前先去空格
+ * @date    2026-12-11
  */
 function apip_explode($value, $needle = ',') {
-    $arr_temp = array_unique(explode($needle, wp_unslash($value)), SORT_STRING);
+    $arr_temp = array_unique(array_map('trim',(explode($needle, wp_unslash($value)))), SORT_STRING);
     $arr_temp = array_filter(array_map('trim', $arr_temp), 'strlen');
     return $arr_temp;
 }

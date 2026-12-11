@@ -7,7 +7,7 @@
  * Description: Plugins used by pewae
  * Author:      lifishake
  * Author URI:  https://pewae.com
- * Version:     1.47.1
+ * Version:     1.47.2
  * License:     GNU General Public License 3.0+ http://www.gnu.org/licenses/gpl.html
  */
 
@@ -17,6 +17,7 @@ define('APIP_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('APIP_GALLERY_URL', home_url('/', is_ssl() ? 'https' : 'http') . 'wp-content/gallery/');
 define('APIP_GALLERY_DIR', ABSPATH . 'wp-content/gallery/');
 define('APIP_JUMP_PAGE', '/yawn.html');
+define('APIP_RUBBISH_EMAIL', '2b@pewae.com');
 register_activation_hook(__FILE__, 'apip_plugin_activation');
 register_deactivation_hook(__FILE__, 'apip_plugin_deactivation');
 register_uninstall_hook(__FILE__, 'apip_plugin_deactivation');
@@ -488,7 +489,6 @@ function apip_init(): void
     //5.1 广告关键字替换，抢在akimest前面
     add_filter('preprocess_comment', 'hm_check_user', 1);
     add_action('comment_post', 'apip_remember_advertise_comment_details', 10, 3);
-    add_filter('comment_row_actions', 'apip_show_advertise_comment_details', 10, 2);
     //5.2 无意义留言提示
     add_filter('comment_form_defaults', 'apip_replace_triditional_comment_placeholder_text');
     add_filter('apip_placeholder_text', 'apip_replace_defined_comment_placeholder_text');
@@ -530,6 +530,7 @@ function apip_init(): void
     //8.4 留言邮件回复
     if (apip_option_check('notify_comment_reply')) {
         //邮件回复
+        add_filter('pre_comment_approved', 'apip_disallow_direct_replay', 10, 2);
         add_action('wp_insert_comment', 'apip_comment_inserted', 99, 2);
     }
 
@@ -731,6 +732,10 @@ function apip_header_actions(): void {}
  */
 function apip_admin_init(): void
 {
+    /** 05  */
+    //5.1 广告关键字替换，抢在akimest前面
+    add_filter('comment_row_actions', 'apip_show_advertise_comment_details', 10, 2);
+
     /** 08  */
     //8.8 留言验证问题
     if (apip_option_check('apip_commentquiz_enable')) {
@@ -2276,19 +2281,20 @@ function apip_disable_emojis_remove_dns_prefetch(array $urls, string $relation_t
  * @param   array $comment
  * @return  array
  * @since   0.8.0
- * @version 1.46.3      2026-11-19  修改explode的结果没加trim的bug
- * @date    2026-11-19
+ * @note    1.46.3      2026-11-19  修改explode的结果没加trim的bug
+ * @version 1.47.2      2026-12-11  垃圾邮箱改用宏
+ * @date    2026-12-11
  */
 function hm_check_user(array $comment)
 {
     global $apip_options;
     $str_author = $comment['comment_author'];
     $str_author_url = $comment['comment_author_url'];
-    $str_author_email = '2b@pewae.com';
+    $str_author_email = APIP_RUBBISH_EMAIL;
     $str_include = $apip_options['blocked_commenters'];
     $str_replacement = "癞皮狗";
     $show_random = 'false';
-    $forbiddens = array_map('trim', explode(',', $str_include));
+    $forbiddens = apip_explode($str_include);
     //20260407 增加全英文假gmail的spam屏蔽
     $block = false;
     $email = isset($comment['comment_author_email']) ? strtolower(trim($comment['comment_author_email'])) : '';
@@ -2841,6 +2847,31 @@ function apip_keep_query()
 }
 
 /**
+ * @brief 回复非博主时自动变成待验证
+ * @param int|string|WP_Error $approved
+ * @param array               $comment_data
+ * @return int|string|WP_Error
+ * @group   8.4
+ * @see     filter: pre_comment_approved
+ * @since   1.47.2
+ * @version 1.47.2      2026-12-10   初版
+ * @date    2026-12-10
+ */
+function apip_disallow_direct_replay($approved, $comment_data) {
+    if (0 !== (int)$comment_data['comment_parent'] &&
+     0 === (int)$comment_data['user_id'] &&
+     1 === $approved) {
+        $comment_parent = get_comment($comment_data['comment_parent']);
+        if ($comment_parent && 
+                (0 === (int)$comment_parent->user_id ||
+                 1 !== (int)$comment_parent->comment_approved)) {
+            $approved = 0;
+        }
+    }
+    return $approved;
+}
+
+/**
  * @brief 邮件回复主函数
  * @param   mixed       $comment_id
  * @param   WP_Comment  $comment_object
@@ -2851,10 +2882,14 @@ function apip_keep_query()
  * @note    1.46.5      2026-11-26  修改了风格和布局，改用tab
  * @note    1.46.6      2026-11-26  紧急修复，取的时间应该是留言时间而不是发帖时间
  * @note    1.46.7      2026-11-26  紧急修复，取的comment link应该传comment id
- * @version 1.47.1      2026-12-04  增加对是否是已通过留言的判断
- * @date    2026-12-04
+ * @note    1.47.1      2026-12-04  增加对是否是已通过留言的判断
+ * @version 1.47.2      2026-12-11  增加对广告垃圾关键字的跳过
+ * @date    2026-12-11
  */
 function apip_comment_inserted($comment_id, WP_Comment $comment_object) {
+    if (apip_is_debug_mode()) {
+        return;
+    }
     if ($comment_object->comment_parent <= 0) {
         return;
     }
@@ -2862,11 +2897,19 @@ function apip_comment_inserted($comment_id, WP_Comment $comment_object) {
         return;
     }
     $comment_parent = get_comment($comment_object->comment_parent);
+    if (!$comment_parent) {
+        return;
+    }
     //回复自己不发邮件
     if (
         $comment_parent->comment_author_email === $comment_object->comment_author_email &&
         $comment_parent->comment_author_email !== get_bloginfo('admin_email')
     ) {
+        return;
+    }
+    //广告留言不参与
+    if (APIP_RUBBISH_EMAIL === $comment_object->comment_author_email ||
+        APIP_RUBBISH_EMAIL === $comment_parent->comment_author_email) {
         return;
     }
     $blog_name = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
@@ -2986,9 +3029,17 @@ function apip_comment_inserted($comment_id, WP_Comment $comment_object) {
         wp_mail($comment_parent->comment_author_email, '您在『' .$blog_name. '』 的留言有了新回复。', $content, $headers);
 }
 
-function apip_is_debug_mode()
-{
-    if (isset($_SERVER['SystemRoot']) && strpos($_SERVER['SystemRoot'], "WINDOWS") > 0) {
+/**
+ * @brief 判断是否是debug中
+ * @return  int
+ * @since   0.1.0
+ * @version 1.47.2      2026-12-11  增加对于laragon环境的判断，也就是出现小写windows
+ * @date    2026-12-11
+ */
+function apip_is_debug_mode() {
+    if (isset($_SERVER['SystemRoot']) && 
+        (strpos($_SERVER['SystemRoot'], "WINDOWS") > 0 ||
+        strpos($_SERVER['SystemRoot'], "Windows") > 0)) {
         return 1;
     }
     if (defined('WP_DEBUG') && WP_DEBUG) {
