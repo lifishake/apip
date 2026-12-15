@@ -2594,3 +2594,16 @@ function apip_sanitize_array_string($value, $needle = ',') {
     }
     return implode($needle.' ', $arr_temp);
 }
+
+/**
+ * @brief   获取前缀
+ * @return  string
+ * @since   1.47.3
+ * @version 1.47.3  2026-12-15  初版
+ * @date    2026-12-15
+ */
+function apip_get_suffix () {
+    //$suffix = '.min';
+    $suffix = apip_is_debug_mode() ? '' : '.min';
+    return $suffix;
+}
